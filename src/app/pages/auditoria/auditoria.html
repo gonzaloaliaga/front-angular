@@ -1,7 +1,7 @@
 <div class="max-w-5xl mx-auto px-5 py-8">
   <div class="flex items-center justify-between mb-6">
     <h1 tabindex="0" class="font-display text-2xl text-crust">Supervisión y auditoría</h1>
-    <button (click)="vista() === 'resumen' ? cargar() : cargarInventario()" tabindex="0" class="text-sm font-medium border border-cocoa/20 text-cocoa px-3 py-1.5 rounded-full hover:border-wheat hover:text-crust focus:outline focus:outline-2 focus:outline-wheat">
+    <button (click)="actualizar()" tabindex="0" class="text-sm font-medium border border-cocoa/20 text-cocoa px-3 py-1.5 rounded-full hover:border-wheat hover:text-crust focus:outline focus:outline-2 focus:outline-wheat">
       Actualizar
     </button>
   </div>
@@ -34,6 +34,15 @@
       class="pb-3 text-sm font-semibold border-b-2 transition-colors"
       [class]="vista() === 'ventas' ? 'border-wheat text-crust' : 'border-transparent text-cocoa hover:text-crust'">
       Ventas
+    </button>
+    <button
+      (click)="abrirKafka()"
+      tabindex="0"
+      [attr.aria-selected]="vista() === 'kafka'"
+      role="tab"
+      class="pb-3 text-sm font-semibold border-b-2 transition-colors"
+      [class]="vista() === 'kafka' ? 'border-wheat text-crust' : 'border-transparent text-cocoa hover:text-crust'">
+      Kafka
     </button>
   </div>
 
@@ -273,5 +282,86 @@
         <p tabindex="0" class="text-sm text-cocoa">No hay ventas en este período.</p>
       }
     </div>
+  }
+
+  @if (vista() === 'kafka') {
+    @if (errorKafka()) {
+      <div class="bg-jam/10 border border-jam text-jam rounded-2xl p-4 mb-6" tabindex="0" role="alert">{{ errorKafka() }}</div>
+    }
+
+    <p tabindex="0" class="text-sm text-cocoa mb-8">
+      Datos que llegan por Kafka: los eventos de cada pedido se conservan en el tópico
+      <strong class="text-crust">pedidos.eventos</strong> y el último stock de cada producto en
+      <strong class="text-crust">inventario.stock</strong>.
+    </p>
+
+    <div class="grid md:grid-cols-2 gap-10 mb-10">
+      <section aria-labelledby="kafka-mas-vendidos">
+        <h2 id="kafka-mas-vendidos" tabindex="0" class="font-display text-lg text-crust mb-4">Productos más vendidos</h2>
+        <div class="space-y-3">
+          @for (p of kafkaMasVendidos(); track p.productoId) {
+            <div tabindex="0">
+              <div class="flex justify-between text-sm mb-1">
+                <span class="text-crust font-medium">{{ p.nombre }}</span>
+                <span class="text-cocoa">{{ p.unidades }} u.</span>
+              </div>
+              <div class="h-2 bg-cocoa/10 rounded-full overflow-hidden">
+                <div class="h-full bg-wheat" [style.width.%]="(p.unidades / maxUnidadesVendidas()) * 100"></div>
+              </div>
+            </div>
+          } @empty {
+            <p tabindex="0" class="text-sm text-cocoa">Todavía no hay ventas calculadas.</p>
+          }
+        </div>
+      </section>
+
+      <section aria-labelledby="kafka-stock">
+        <h2 id="kafka-stock" tabindex="0" class="font-display text-lg text-crust mb-4">Último stock por producto</h2>
+        <ul class="space-y-2">
+          @for (s of kafkaStock(); track s.productoId) {
+            <li tabindex="0" class="flex justify-between text-sm border-l-2 border-wheat pl-3">
+              <span class="text-crust">{{ s.nombreProducto ?? ('Producto ' + s.productoId) }}</span>
+              <span [class]="esStockBajo(s.stock) ? 'text-jam font-semibold' : 'text-cocoa'">{{ s.stock }}</span>
+            </li>
+          } @empty {
+            <p tabindex="0" class="text-sm text-cocoa">Todavía no hay cambios de stock registrados.</p>
+          }
+        </ul>
+      </section>
+    </div>
+
+    <section aria-labelledby="kafka-eventos">
+      <h2 id="kafka-eventos" tabindex="0" class="font-display text-lg text-crust mb-4">Historial de eventos de pedidos</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-xs text-cocoa uppercase tracking-wide">
+              <th class="pb-2 pr-4 font-semibold">Pedido</th>
+              <th class="pb-2 pr-4 font-semibold">Evento</th>
+              <th class="pb-2 pr-4 font-semibold">Estado</th>
+              <th class="pb-2 pr-4 font-semibold">Partición</th>
+              <th class="pb-2 pr-4 font-semibold">Offset</th>
+              <th class="pb-2 font-semibold">Fecha</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (e of kafkaEventosRecientes(); track e.id) {
+              <tr tabindex="0" class="border-t border-cocoa/10">
+                <td class="py-2 pr-4 text-crust font-medium">#{{ e.pedidoId }}</td>
+                <td class="py-2 pr-4 text-crust">{{ etiquetaEvento(e.tipo) }}</td>
+                <td class="py-2 pr-4 text-cocoa">{{ e.estado ?? '—' }}</td>
+                <td class="py-2 pr-4 text-cocoa">{{ e.particion }}</td>
+                <td class="py-2 pr-4 text-cocoa">{{ e.offset }}</td>
+                <td class="py-2 text-cocoa">{{ e.ocurridoEn | date:'short' }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6" class="py-3 text-cocoa">Todavía no hay eventos registrados.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
   }
 </div>
