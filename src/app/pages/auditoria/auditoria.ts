@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { PedidosApi, EventoAuditoriaApi, ResumenVentasApi, PedidoApi } from '../../core/api/pedidos.api';
 import { InventarioApi, ProductoApi, LocalApi, CategoriaApi, ProductoPayload } from '../../core/api/inventario.api';
+import { KafkaApi, EventoKafkaApi, ProductoVendidoApi, StockActualApi } from '../../core/api/kafka.api';
 
 interface FormularioProducto {
   id: number | null;
@@ -37,8 +38,9 @@ const ESPERAS_REPOSICION_STOCK_MS = [2000, 6000];
 export class AuditoriaComponent {
   private pedidosApi = inject(PedidosApi);
   private inventarioApi = inject(InventarioApi);
+  private kafkaApi = inject(KafkaApi);
 
-  vista = signal<'resumen' | 'inventario' | 'ventas'>('resumen');
+  vista = signal<'resumen' | 'inventario' | 'ventas' | 'kafka'>('resumen');
 
   // --- Resumen / eventos ---
   resumen = signal<ResumenVentasApi | null>(null);
@@ -86,6 +88,16 @@ export class AuditoriaComponent {
     return this.ventas().filter(p => new Date(p.creadoEn) >= inicio);
   });
 
+  // --- Kafka ---
+  kafkaEventos = signal<EventoKafkaApi[]>([]);
+  kafkaMasVendidos = signal<ProductoVendidoApi[]>([]);
+  kafkaStock = signal<StockActualApi[]>([]);
+  errorKafka = signal<string | null>(null);
+
+  // Los eventos llegan del más nuevo al más antiguo: se muestran los 15 más recientes.
+  kafkaEventosRecientes = computed(() => this.kafkaEventos().slice(0, 15));
+  maxUnidadesVendidas = computed(() => Math.max(1, ...this.kafkaMasVendidos().map(p => p.unidades)));
+
   constructor() {
     this.cargar();
     this.cargarInventario();
@@ -102,6 +114,42 @@ export class AuditoriaComponent {
       error: () => this.errorCarga.set('No se pudo conectar con el microservicio de Pedidos (puerto 8082).')
     });
     this.pedidosApi.eventos().subscribe({ next: (e) => this.eventos.set(e) });
+  }
+
+  // El botón "Actualizar" recarga lo de la pestaña en que estás.
+  actualizar() {
+    const vista = this.vista();
+    if (vista === 'resumen') this.cargar();
+    else if (vista === 'kafka') this.cargarKafka();
+    else this.cargarInventario();
+  }
+
+  // --- Kafka ---
+  abrirKafka() {
+    this.vista.set('kafka');
+    this.cargarKafka();
+  }
+
+  cargarKafka() {
+    this.errorKafka.set(null);
+    const fallo = () => this.errorKafka.set(
+      'No se pudieron consultar los datos de Kafka. Revisa que Pedidos e Inventario estén en línea.');
+    this.kafkaApi.historialEventos().subscribe({ next: (e) => this.kafkaEventos.set(e), error: fallo });
+    this.kafkaApi.productosMasVendidos(5).subscribe({ next: (p) => this.kafkaMasVendidos.set(p), error: fallo });
+    this.kafkaApi.stockActual().subscribe({ next: (s) => this.kafkaStock.set(s), error: fallo });
+  }
+
+  esStockBajo(stock: number): boolean {
+    return stock < UMBRAL_STOCK_BAJO;
+  }
+
+  etiquetaEvento(tipo: string): string {
+    switch (tipo) {
+      case 'CREADO': return 'Creado';
+      case 'ESTADO_CAMBIADO': return 'Cambio de estado';
+      case 'CANCELADO': return 'Cancelado';
+      default: return tipo;
+    }
   }
 
   maxVentaLocal(): number {
